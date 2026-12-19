@@ -1,7 +1,57 @@
 const guideURL='@@GUIDE_URL@@';
 let access=null,signingKey=null,sessionNumber=0;
 const states={queued:'排队中',running:'生成中',missing:'摘要不足',rejected:'未通过审核',approved:'已发布'};
-const guideNote='两人每天共享 5 篇，按北京时间零点重置。没有可用摘要会退回名额，生成后审核未通过仍占名额。云端计划于 08:41 至 22:41 每两小时处理一次，镜像同步可能稍晚。通过审核的导读将公开显示。';
+const guideNote='两人每天共享 5 篇，按北京时间零点重置。确认后立即请求云端处理，审核通过后本页自动显示。可关闭页面，稍后再来查看。无可用摘要会退回名额，生成后审核未通过仍占名额。';
+let pollTimer,publishTimer,publishing=null,watchUntil=0,dialogArticle=null,requestNo=0;
+const dispatchWait=new Set();
+const pendingJob=j=>j.state==='queued'||j.state==='running';
+async function loadPublications(){
+ if(publishing)return publishing;
+ publishing=(async()=>{
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),14000);
+  try{
+   const r=await fetch(guideURL+'/published',{signal:ctrl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+   if(!r.ok)return;
+   const {guides}=await r.json();
+   let changed=false;
+   for(const item of guides){
+    if(!item.title||!item.id||!approved(item))continue;
+    const old=edited.get(item.id);
+    if(old&&old.title!==item.title)continue;
+    if(approved(old))continue;
+    edited.set(item.id,{...old,title:item.title,zh:old?.zh||item.study.zh,study:item.study});
+    changed=true;
+   }
+   if(changed){
+    if(detail?.title&&!approved(detail)&&approved(copyedit(detail)))showPaper(ident(detail),true);
+    else if(!detail&&!busy&&source.some(a=>!approved(a)&&approved(copyedit(a))))draw(true);
+   }
+  }catch{}finally{clearTimeout(timer)}
+ })().finally(()=>{publishing=null});
+ return publishing;
+}
+function scheduleCheck(){
+ clearTimeout(pollTimer);
+ if(!signingKey||!access?.requests.some(pendingJob)||document.hidden)return;
+ pollTimer=setTimeout(async()=>{
+  const prev=access?.requests.filter(pendingJob)||[];
+  if(!signingKey||!prev.length)return;
+  try{
+   await readerAPI('status');
+   if(access?.requests.some(j=>j.state==='approved'&&prev.some(p=>p.id===j.id)))flash('导读审核通过，已可阅读');
+   if($('dialog').open&&$('guideForm')&&!$('checkRequests').disabled)guideDialog(dialogArticle);
+  }catch{}
+  scheduleCheck();
+ },Date.now()<watchUntil?10000:60000);
+}
+function schedulePublic(){
+ clearTimeout(publishTimer);
+ if(document.hidden)return;
+ loadPublications();
+ publishTimer=setTimeout(schedulePublic,120000);
+}
+document.addEventListener('visibilitychange',()=>{schedulePublic();scheduleCheck()});
+schedulePublic();
 
 async function readerKey(code){
  if(!/^[a-f0-9]{32}$/.test(code))throw Error('locked');
@@ -27,24 +77,35 @@ function syncAccess(){
  });
 }
 function exitReader(){
- sessionNumber++;signingKey=null;access=null;syncAccess();
+ sessionNumber++;signingKey=null;access=null;clearTimeout(pollTimer);dispatchWait.clear();syncAccess();
 }
 async function readerAPI(action,id='',key=signingKey){
  if(!key)throw Error('locked');
- const epoch=sessionNumber;
+ const epoch=sessionNumber,seq=++requestNo;
+ clearTimeout(pollTimer);
  const payload=await signRequest(key,action,id);
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
  try{
   const r=await fetch(guideURL,{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
    headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload),signal:controller.signal});
   const d=await r.json();
-  if(sessionNumber!==epoch)throw Error('cancelled');
+  if(sessionNumber!==epoch||seq!==requestNo)throw Error('cancelled');
   if(r.status===401&&d.error==='locked'){exitReader();throw Error('locked')}
   if(Array.isArray(d.requests)&&Number.isInteger(d.left)&&d.left>=0&&d.left<=5){
+   if(action==='request'&&r.ok){
+    watchUntil=Date.now()+300000;
+    if(d.dispatch!=='sent')dispatchWait.add(id);
+   }
+   if(!access&&d.requests.some(pendingJob))watchUntil=Date.now()+300000;
    access=d;signingKey=key;syncAccess();
+   if(d.requests.some(j=>j.state==='approved'&&!approved(edited.get(j.id)))){
+    await publishing;
+    await loadPublications();
+    if(sessionNumber!==epoch||seq!==requestNo)throw Error('cancelled');
+   }
   }else if(r.ok)throw Error('network');
   if(!r.ok)throw Error(d.error||'network');
- }finally{clearTimeout(timer)}
+ }finally{clearTimeout(timer);scheduleCheck()}
 }
 function readerError(err){
  return ({locked:'授权码无效，请核对后重试。',clock:'请检查设备日期和时间后重试。',unknown:'原站已无法找到这篇文献。',busy:'队列繁忙，请稍后刷新。'})[err.message]||'暂时无法确认，请稍后刷新状态。';
@@ -68,9 +129,10 @@ function unlockReader(article){
  };
 }
 function guideDialog(a){
+ dialogArticle=a;
  const j=a&&access.requests.find(r=>r.id===ident(a));
  const can=a&&!j&&access.left>0&&!approved(a);
- const note=j?states[j.state]+(j.state==='missing'?'，已退回名额':j.state==='approved'?'，请等候镜像同步后刷新页面':''):!access.left?'今日名额已用完':'';
+ const note=j?states[j.state]+(j.state==='missing'?'，已退回名额':j.state==='approved'&&!approved(edited.get(j.id))?'，正在同步':j.state==='queued'&&dispatchWait.has(j.id)?'，即时启动未确认，定时任务会补查':''):!access.left?'今日名额已用完':'';
  modal(a?'申请 AI 导读':'导读申请','<div class="editor" id="guideForm"><p><strong>今日共享剩余 '+access.left+' / 5 篇</strong>　'+esc(note)+'</p>'+
   (a?'<p>'+esc(a.zh||a.title)+'</p>':'')+
   '<p class="small">'+guideNote+'</p>'+
@@ -90,7 +152,9 @@ function guideDialog(a){
    if(!form.isConnected||!$('dialog').open)return;
    if(!signingKey)return unlockReader(a);
    if(['queued','running','limit','missing','rejected'].includes(err.message))return guideDialog(a);
-   $('orderError').textContent=err.message==='approved'?'已有导读，待镜像同步后即可阅读。':readerError(err);
+   if(err.message==='approved')await loadPublications();
+   if(!form.isConnected)return;
+   $('orderError').textContent=err.message==='approved'?'已有导读，关闭窗口即可查看。':readerError(err);
    $('checkRequests').disabled=false;$('logout').disabled=false;
   }
  }
