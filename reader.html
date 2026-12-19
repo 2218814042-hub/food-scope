@@ -277,7 +277,7 @@ article h3.englishOnly,.paperTitle.englishOnly{font:600 18px/1.45 var(--english)
 }
 @media(max-width:370px){.editions,#settings{font-size:13px}.editions{gap:6px}}
 .editionNote{display:flex;justify-content:space-between;align-items:center;gap:0 12px;flex-wrap:wrap;font-size:13px;line-height:1.6;color:var(--muted);border-bottom:1px solid var(--line)}
-.editionNote a{color:var(--green);display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:3px}
+.editionNote button{color:var(--green);min-height:44px;margin-left:auto}.editionNote a{color:var(--green);display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:3px}
 </style></head>
 <body>
 <a id="skip" class="skip" href="#results" onclick="event.preventDefault();const place=$('library').hidden?$('paper'):$('results');place.focus();place.scrollIntoView()">跳至文献列表</a>
@@ -285,7 +285,7 @@ article h3.englishOnly,.paperTitle.englishOnly{font:600 18px/1.45 var(--english)
 <nav id="nav" aria-label="主导航"></nav><label class="field" id="searchBox"><span id="lens"></span><input type="search" id="query" aria-label="搜索当前列表的标题、期刊、作者、方法或 DOI" placeholder="搜索本期 · 标题、方法或 DOI"></label>
 </div></header>
 <main class="wrap">
-<div class="editionNote"><span>@@MODE@@ · 数据截至 @@DATE@@</span>@@LINK@@</div>
+<div class="editionNote"><span>@@MODE@@ · 数据截至 @@DATE@@</span>@@QUEUE@@@@LINK@@</div>
 <div id="network" role="status"></div>
 <div id="library">
 <section class="mast" aria-labelledby="sectionTitle">
@@ -502,7 +502,7 @@ function original(a){
  return a.doi?'<a class="link" target="_blank" rel="noopener noreferrer" href="https://doi.org/'+esc(encodeURIComponent(a.doi).replaceAll('%2F','/'))+'">查看原文</a>':'';
 }
 function modal(title,content){$('dialogTitle').textContent=title;$('details').innerHTML=content;$('dialog').showModal();$('dialog').scrollTop=0}
-function info(){modal('选刊与更新说明','<h3>一区前沿如何选文</h3><p>以 2025 年中科院大类一区为准，追踪学科含食品科技的 27 本期刊，另从其他一区期刊筛选题名含食品、乳品、膳食或营养等词的交叉研究。检索 PubMed 与 Crossref 近一周新建记录，按方向轮选，有摘要、跨刊多样性和交叉研究是优先条件。每日精选最多 16 篇。全部文献按首次归档日期收录检索到的合格题录，含未归入八个方向的研究。数据库收录有延迟，跨学科期刊按标题关键词筛选，不能保证覆盖所有新论文。每日精选保留题名翻译，本页可读已发布导读，新增导读需在原站申请。设置偏好后，默认按匹配程度调整本机列表的顺序，亦可在「我的推荐」查看个性化选文。</p><h3>专题追踪</h3><p>单列食品微生物与安全领域四个专题的一区、二区论文。排除预印本、未确定中科院分区和命中 Q3、Q4 的期刊。<a target="_blank" rel="noopener" href="https://github.com/hitfyd/ShowJCR">分区数据来源</a>。</p><h3>日期与收藏</h3><p>收录日期按北京时间记录，刊期可能晚于在线发表时间。保留最近 90 期。阅读偏好、已读和收藏只保存在当前浏览器。请手动标记阅读状态。展开详情时，浏览器按公开 PMID 或 DOI 直接查询 PubMed、OpenAlex、Crossref 或 Europe PMC。摘要仅在当前标签页临时缓存，不写入收藏。<a href="https://www.ncbi.nlm.nih.gov/home/about/policies/" target="_blank" rel="noreferrer noopener">NCBI 免责声明与版权说明</a>。中文题名与导读含 AI 辅助内容，请以原文为准。</p>')}
+function info(){modal('选刊与更新说明','<h3>一区前沿如何选文</h3><p>以 2025 年中科院大类一区为准，追踪学科含食品科技的 27 本期刊，另从其他一区期刊筛选题名含食品、乳品、膳食或营养等词的交叉研究。检索 PubMed 与 Crossref 近一周新建记录，按方向轮选，有摘要、跨刊多样性和交叉研究是优先条件。每日精选最多 16 篇。全部文献按首次归档日期收录检索到的合格题录，含未归入八个方向的研究。数据库收录有延迟，跨学科期刊按标题关键词筛选，不能保证覆盖所有新论文。每日精选保留题名翻译，@@GUIDE_NOTE@@设置偏好后，默认按匹配程度调整本机列表的顺序，亦可在「我的推荐」查看个性化选文。</p><h3>专题追踪</h3><p>单列食品微生物与安全领域四个专题的一区、二区论文。排除预印本、未确定中科院分区和命中 Q3、Q4 的期刊。<a target="_blank" rel="noopener" href="https://github.com/hitfyd/ShowJCR">分区数据来源</a>。</p><h3>日期与收藏</h3><p>收录日期按北京时间记录，刊期可能晚于在线发表时间。保留最近 90 期。阅读偏好、已读和收藏只保存在当前浏览器。请手动标记阅读状态。展开详情时，浏览器按公开 PMID 或 DOI 直接查询 PubMed、OpenAlex、Crossref 或 Europe PMC。摘要仅在当前标签页临时缓存，不写入收藏。<a href="https://www.ncbi.nlm.nih.gov/home/about/policies/" target="_blank" rel="noreferrer noopener">NCBI 免责声明与版权说明</a>。中文题名与导读含 AI 辅助内容，请以原文为准。</p>')}
 const prefKey='food-scope-prefs-v2', readKey='food-scope-read-v1';
 const names=['食品科学一区前沿','食品微生物专题','历史文献','我的收藏'];
 const defaults=i=>({when:i===2?'all':'',topic:'',method:'',object:'',field:'',journal:'',kind:'',attribute:'',zone:'',sort:'',q:'',unread:false});
@@ -1069,6 +1069,6 @@ function settings(){
 $('settings').onclick=settings;
 $('mine').onclick=()=>edition('mine');
 if(!configured()&&allMode==='mine')allMode=false;
-function requestButton(){return ''}
+/*GUIDE_CLIENT*/
 route();
 </script></body></html>

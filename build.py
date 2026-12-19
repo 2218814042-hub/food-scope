@@ -6,6 +6,7 @@ from datetime import date
 import json
 import time
 import re
+import os
 
 ROOT = Path(__file__).resolve().parent
 BASE = "https://microfood-journal.zippyacorn2048.chatgpt.site"
@@ -72,8 +73,19 @@ def build():
     (OUT / "archive").mkdir(parents=True, exist_ok=True)
     for day, data in books.items():
         (OUT / "archive" / (day + ".json")).write_text(encode(data), encoding="utf8")
+    endpoint = os.getenv("GUIDE_URL", "").strip()
+    if endpoint and not re.fullmatch(r"https://[a-z0-9]{20}\.supabase\.co/functions/v1/reader-guide", endpoint):
+        raise ValueError("Unexpected reader service URL")
     for offline in (False, True):
+        active = bool(endpoint) and not offline
+        client = "function requestButton(){return ''}"
+        if active:
+            client = (ROOT / "guide-client.js").read_text(encoding="utf8").replace("@@GUIDE_URL@@", endpoint)
         values = {
+            "/*GUIDE_CLIENT*/": client,
+            "@@QUEUE@@": '<button id="queueLabel" type="button">导读申请</button>' if active else '',
+            "@@GUIDE_NOTE@@": ("申请导读需个人授权码，每日共享 5 篇。审核通过后，镜像将在后续同步时显示导读。"
+                               if active else "当前版本仅供阅读已发布导读，无法提交新申请。"),
             "/*DATA*/": encode({"issues": issues}),
             "/*INDEX*/": encode(index),
             "/*BOOKS*/": encode(books if offline else None),

@@ -19,6 +19,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 build.py
+        env:
+          GUIDE_URL: ${{ vars.GUIDE_URL }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site
