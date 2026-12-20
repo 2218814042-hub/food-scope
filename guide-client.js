@@ -1,10 +1,12 @@
 const guideURL='@@GUIDE_URL@@';
 let access=null,signingKey=null,sessionNumber=0;
-const states={queued:'排队中',running:'生成中',missing:'摘要不足',rejected:'未通过审核',approved:'已发布'};
+const states={queued:'等待云端启动',running:'读取文献、生成与审核中',missing:'摘要不足',rejected:'未通过审核',approved:'已发布'};
 const guideNote='两人每天共享 5 篇，按北京时间零点重置。确认后立即请求云端处理，审核通过后本页自动显示。可关闭页面，稍后再来查看。无可用摘要会退回名额，生成后审核未通过仍占名额。';
 let pollTimer,publishTimer,publishing=null,watchUntil=0,dialogArticle=null,requestNo=0;
 const dispatchWait=new Set();
 const pendingJob=j=>j.state==='queued'||j.state==='running';
+const syncing=j=>j.state==='approved'&&!approved(edited.get(j.id));
+const watching=j=>pendingJob(j)||(syncing(j)&&Date.now()<watchUntil);
 async function loadPublications(){
  if(publishing)return publishing;
  publishing=(async()=>{
@@ -32,17 +34,17 @@ async function loadPublications(){
 }
 function scheduleCheck(){
  clearTimeout(pollTimer);
- if(!signingKey||!access?.requests.some(pendingJob)||document.hidden)return;
+ if(!signingKey||!access?.requests.some(watching)||document.hidden)return;
  pollTimer=setTimeout(async()=>{
-  const prev=access?.requests.filter(pendingJob)||[];
+  const prev=access?.requests.filter(watching)||[];
   if(!signingKey||!prev.length)return;
   try{
    await readerAPI('status');
-   if(access?.requests.some(j=>j.state==='approved'&&prev.some(p=>p.id===j.id)))flash('导读审核通过，已可阅读');
+   if(access?.requests.some(j=>j.state==='approved'&&!syncing(j)&&prev.some(p=>p.id===j.id)))flash('导读审核通过，已可阅读');
    if($('dialog').open&&$('guideForm')&&!$('checkRequests').disabled)guideDialog(dialogArticle);
   }catch{}
   scheduleCheck();
- },Date.now()<watchUntil?10000:60000);
+ },Date.now()<watchUntil-240000?5000:Date.now()<watchUntil?10000:60000);
 }
 function schedulePublic(){
  clearTimeout(publishTimer);
@@ -96,9 +98,10 @@ async function readerAPI(action,id='',key=signingKey){
     watchUntil=Date.now()+300000;
     if(d.dispatch!=='sent')dispatchWait.add(id);
    }
-   if(!access&&d.requests.some(pendingJob))watchUntil=Date.now()+300000;
+   if(!access&&d.requests.some(j=>pendingJob(j)||syncing(j)))watchUntil=Date.now()+300000;
+   if(d.requests.some(j=>syncing(j)&&access?.requests.some(p=>p.id===j.id&&pendingJob(p))))watchUntil=Date.now()+300000;
    access=d;signingKey=key;syncAccess();
-   if(d.requests.some(j=>j.state==='approved'&&!approved(edited.get(j.id)))){
+   if(d.requests.some(syncing)){
     await publishing;
     await loadPublications();
     if(sessionNumber!==epoch||seq!==requestNo)throw Error('cancelled');
@@ -147,7 +150,7 @@ function guideDialog(a){
   try{
    if(order)await readerAPI('request',ident(a));else await readerAPI('status');
    if(form.isConnected&&$('dialog').open)guideDialog(a);
-   if(order)flash('已加入导读队列');
+   if(order)flash(dispatchWait.has(ident(a))?'申请已保存，等待云端接收':'云端已收到申请，完成后将自动显示');
   }catch(err){
    if(!form.isConnected||!$('dialog').open)return;
    if(!signingKey)return unlockReader(a);

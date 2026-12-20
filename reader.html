@@ -820,7 +820,7 @@ function studyContent(a,includeQuick){
  const range={metadata:'仅题录',abstract:'摘要',partial:'部分正文',full:'完整正文'};
  const supp={embedded:'已读取内嵌补充材料',linked:'有补充材料链接，未读取',unavailable:'未取得补充材料'};
  const provider=verifiedLink(src.url||a.url,src.provider||a.source||'来源');
- const basis=g?'AI 导读 · '+(g.basis==='body'?'依据摘要与正文':'仅依据摘要'):'暂无经审核的导读';
+ const basis=g?'AI 导读 · '+(g.basis==='body'?(src.excerpted?'摘要与正文选段':'依据摘要与正文'):'仅依据摘要'):'暂无经审核的导读';
  let html=includeQuick&&g?'<p class="guide"><strong>AI 快速导读</strong>'+highlight(g.quick.text)+citeRefs(st,g.quick.refs)+'</p>':'';
  html+='<details class="sourceInfo"><summary>'+basis+'　查看依据</summary><p class="small">编目来源　'+provider+' · '+(range[src.scope]||'仅题录')+' · '+(supp[src.supplement]||supp.unavailable)+'</p>'+
  '<p class="small">审核状态　'+(g?(g.audit.method==='editor'?'AI 逐项校订':'AI 生成 · 同一模型分次复核'):(st.status==='rejected'?'审核未通过，仅展示基础信息':'尚未完成审核'))+'</p>';
@@ -836,13 +836,17 @@ function studyContent(a,includeQuick){
   return prefix+highlight(item.text)+citeRefs(st,item.refs)+'</p>';
  }).join('')+note+'</section>';
  if(g){
-  html+=block('学术导读',[['background','研究背景'],['question','科学问题'],['object','研究对象'],['design','研究设计'],['finding','核心发现'],['interpretation','作者解释'],['meaning','研究意义']]);
+  const review=['综述','系统综述','Meta分析'].includes(st.type);
+  if(g.basis==='abstract')html+='<p class="small">以下内容仅依据原文摘要，未核对正文和图表。</p>';
+  if(g.basis==='body'&&src.excerpted)html+='<p class="small">依据摘要、正文选段及所引图表题注整理。段落位置按章节内的正文顺序标注。</p>';
+  html+=block(review?'综述思路':'研究思路',[['background','研究背景'],['question','科学问题'],['object',review?'综述范围':'研究对象'],['design',review?'综合依据':'研究设计'],['logic','设计逻辑'],['technology','方法与用途']]);
+  html+=block('研究发现与解释',[['finding','核心发现'],['chain','证据链'],['interpretation','作者解释'],['meaning','研究意义']]);
  }
  const labels=(st.methods||[]).map(m=>'<span>'+highlight(m.name)+citeRefs(st,[m.ref])+'</span>').join('');
- if(labels||parts.technology)html+=block('研究方法',[['technology','关键技术与用途']],labels?'<div class="methodList">'+labels+'</div>':'');
+ if(labels)html+=block('研究方法索引',[],'<div class="methodList">'+labels+'</div>');
  if(g&&(parts.contribution||parts.limits))html+=block(parts.contribution&&parts.limits?'贡献与局限':parts.contribution?'学术贡献':'研究局限',[['contribution','学术贡献'],['limits','研究局限']]);
  if(g&&g.basis==='body'&&src.scope==='full'&&src.eligible&&parts.figures){
-  html+=block('深度论文解析',[['logic','实验逻辑'],['figures','关键图表与题注'],['chain','证据链'],['evaluation','AI 评价 · 方法学'],['insight','AI 推断 · 研究启示']]);
+  html+=block('深度论文解析',[['figures','关键图表题注'],['evaluation','AI 评价 · 方法学'],['insight','AI 推断 · 研究启示']]);
  }
  return html;
 }
