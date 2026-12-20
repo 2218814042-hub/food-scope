@@ -1,7 +1,11 @@
 const guideURL='@@GUIDE_URL@@';
 let access=null,signingKey=null,sessionNumber=0;
-const states={queued:'等待云端启动',running:'读取文献、生成与审核中',missing:'摘要不足',rejected:'未通过审核',approved:'已发布'};
-const guideNote='两人每天共享 5 篇，按北京时间零点重置。确认后立即请求云端处理，审核通过后本页自动显示。可关闭页面，稍后再来查看。无可用摘要会退回名额，生成后审核未通过仍占名额。';
+const states={queued:'排队中',running:'生成与审核中',missing:'摘要不足，已退回',rejected:'未通过，已退回',approved:'已显示'};
+const guideNote='两人每天共享 5 篇，按北京时间零点重置。处理期间暂留名额，失败自动退回。国内版在任一已授权页面显示导读后才计入申请日。每天最多尝试 7 篇，同篇当天不重复生成。同步失败只重取结果。';
+const quotaLabel=()=> '今日剩余 '+(access.remaining??access.left)+' / 5 篇';
+const quotaDetail=()=> '暂留 '+(access.reserved??0)+' 篇 · 还可申请 '+access.left+' 篇'+(access.attempts==null?'':' · 已尝试 '+access.attempts+' / 7 篇');
+const quotaNote=()=>access.remaining===0?'今日阅读名额已用完。':access.attempts>=7?'今日已达到生成上限，明天可再申请。':!access.left?'名额或生成次数已暂留，请等待当前任务完成。':'';
+const jobLabel=j=>j.state==='approved'&&!j.displayed?'待显示确认':states[j.state];
 let pollTimer,publishTimer,publishing=null,watchUntil=0,dialogArticle=null,requestNo=0;
 const dispatchWait=new Set();
 const pendingJob=j=>j.state==='queued'||j.state==='running';
@@ -60,27 +64,96 @@ async function readerKey(code){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code));
  return crypto.subtle.importKey('raw',digest,{name:'HMAC',hash:'SHA-256'},false,['sign']);
 }
-async function signRequest(key,action,id='',at=Date.now()){
- const msg=new TextEncoder().encode(JSON.stringify(['food-scope:v1',action,id,at]));
+async function signRequest(key,action,id='',at=Date.now(),proof){
+ const msg=new TextEncoder().encode(JSON.stringify(['food-scope:v1',action,id,at,...(proof?[proof]:[])]));
  const mac=await crypto.subtle.sign('HMAC',key,msg);
  const signature=Array.from(new Uint8Array(mac),n=>n.toString(16).padStart(2,'0')).join('');
- return {action,id,at,signature};
+ return {action,id,at,signature,...(proof?{proof}:{})};
 }
 function requestButton(a,i){
  if(approved(a))return '';
  const record=access?.requests.find(j=>j.id===ident(a));
- return '<button type="button" class="request" data-item="'+i+'" onclick="openGuide('+i+')">'+(states[record?.state]||'申请导读')+'</button>';
+ return '<button type="button" class="request" data-item="'+i+'" onclick="openGuide('+i+')">'+(record?jobLabel(record):'申请导读')+'</button>';
 }
 function syncAccess(){
- $('queueLabel').textContent=access?'导读申请 · 剩余 '+access.left+'/5':'导读申请';
+ $('queueLabel').textContent=access?'导读申请 · 剩余 '+(access.remaining??access.left)+'/5':'导读申请';
+ if(access&&$('guideBalance')){
+  $('guideBalance').textContent=quotaLabel();
+  $('guideCapacity').textContent=quotaDetail();
+  for(const el of document.querySelectorAll('[data-job-state]')){
+   const j=access.requests.find(x=>x.id===el.dataset.jobState);
+   if(j&&el.textContent!==jobLabel(j))el.textContent=jobLabel(j);
+  }
+ }
+ scheduleReceipt();
  document.querySelectorAll('.request').forEach(el=>{
   const i=Number(el.dataset.item),a=i<0?detail:list[i];
   if(a)el.outerHTML=requestButton(a,i);
  });
 }
 function exitReader(){
- sessionNumber++;signingKey=null;access=null;clearTimeout(pollTimer);dispatchWait.clear();syncAccess();
+ sessionNumber++;signingKey=null;access=null;clearTimeout(pollTimer);dispatchWait.clear();ackLater.clear();syncAccess();
 }
+// Confirm only a rendered, visible, matching quick guide. A successful fetch,
+// a title in the queue or a hidden tab cannot spend a reading slot.
+let receiptFrame=0,ackBusy=false;
+const ackLater=new Map();
+function visibleGuide(node,job,entry){
+ const g=approved(entry);
+ if(!job||job.state!=='approved'||job.displayed!==false||!g||entry.title!==job.title||
+    node.dataset.guideId!==job.id||node.dataset.evidence!==g.audit.evidenceHash||
+    node.textContent!==g.quick.text||document.hidden||!node.isConnected)return false;
+ if($('dialog').open&&!$('dialog').contains(node))return false;
+ if(node.checkVisibility&&!node.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
+ const box=node.getBoundingClientRect();
+ if(!box.width||!box.height)return false;
+ const x=Math.max(0,box.left)+Math.min(innerWidth-Math.max(0,box.left),box.width)/2;
+ const y=(Math.max(0,box.top)+Math.min(innerHeight,box.bottom))/2;
+ return box.top<innerHeight&&box.bottom>0&&box.left<innerWidth&&box.right>0&&
+   node.contains(document.elementFromPoint(x,y));
+}
+function scheduleReceipt(){
+ if(ackBusy||receiptFrame||!signingKey||document.hidden||
+    !access?.requests.some(j=>j.state==='approved'&&j.displayed===false))return;
+ receiptFrame=requestAnimationFrame(()=>{receiptFrame=0;confirmVisible()});
+}
+async function confirmVisible(){
+ if(ackBusy||!signingKey||document.hidden||!access)return;
+ for(const node of document.querySelectorAll('[data-guide-id]')){
+  const id=node.dataset.guideId;
+  if((ackLater.get(id)?.until||0)>Date.now())continue;
+  const j=access.requests.find(x=>x.id===id);
+  if(!visibleGuide(node,j,edited.get(id)))continue;
+  const key=signingKey,seq=requestNo;
+  ackBusy=true;
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),16000);
+  try{
+   const payload=await signRequest(key,'displayed',id,Date.now(),node.dataset.evidence);
+   if(key!==signingKey||!visibleGuide(node,j,edited.get(id)))return;
+   const r=await fetch(guideURL,{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+   const d=await r.json();
+   if(!r.ok||!Array.isArray(d.requests)||(access?.day===d.day&&!d.requests.some(x=>x.id===id&&x.displayed)))throw Error('receipt');
+   ackLater.delete(id);
+   if(key===signingKey&&seq===requestNo){
+    access=d;syncAccess();
+   }
+  }catch{
+   if(key===signingKey){
+    const count=(ackLater.get(id)?.count||0)+1;
+    const delay=count===1?10000:count===2?60000:Infinity;
+    ackLater.set(id,{count,until:Date.now()+delay});
+    if(Number.isFinite(delay))setTimeout(scheduleReceipt,delay+100);
+   }
+  }finally{clearTimeout(timer);ackBusy=false;scheduleReceipt()}
+  break;
+ }
+}
+new MutationObserver(scheduleReceipt).observe(document.body,{childList:true,subtree:true});
+document.addEventListener('scroll',scheduleReceipt,{capture:true,passive:true});
+document.addEventListener('visibilitychange',scheduleReceipt);
+window.addEventListener('resize',scheduleReceipt);
+$('dialog').addEventListener('close',scheduleReceipt);
 async function readerAPI(action,id='',key=signingKey){
  if(!key)throw Error('locked');
  const epoch=sessionNumber,seq=++requestNo;
@@ -135,26 +208,31 @@ function guideDialog(a){
  dialogArticle=a;
  const j=a&&access.requests.find(r=>r.id===ident(a));
  const can=a&&!j&&access.left>0&&!approved(a);
- const note=j?states[j.state]+(j.state==='missing'?'，已退回名额':j.state==='approved'&&!approved(edited.get(j.id))?'，正在同步':j.state==='queued'&&dispatchWait.has(j.id)?'，即时启动未确认，定时任务会补查':''):!access.left?'今日名额已用完':'';
- modal(a?'申请 AI 导读':'导读申请','<div class="editor" id="guideForm"><p><strong>今日共享剩余 '+access.left+' / 5 篇</strong>　'+esc(note)+'</p>'+
+ const note=j?(syncing(j)?'审核通过，正在同步':j.state==='queued'&&dispatchWait.has(j.id)?'等待定时任务补查':''):quotaNote();
+ modal(a?'申请 AI 导读':'导读申请','<div class="editor" id="guideForm"><p><strong id="guideBalance">'+quotaLabel()+'</strong>　'+esc(note)+'</p><p id="guideCapacity" class="small">'+quotaDetail()+'</p>'+
   (a?'<p>'+esc(a.zh||a.title)+'</p>':'')+
   '<p class="small">'+guideNote+'</p>'+
-  (can?'<p>确认后占用 1 个共享名额。</p>':'')+
+  (can?'<p>确认后暂留 1 个名额，失败不扣除。</p>':'')+
   '<div class="formActions">'+(can?'<button id="orderGuide" class="primary">确认申请</button>':'')+'<button class="link" id="checkRequests">刷新状态</button><button class="link" id="logout">退出授权</button></div><p role="alert" class="error" id="orderError"></p>'+
-  (access.requests.length?'<h3>共享申请记录</h3>'+access.requests.map(row=>'<p class="job"><strong>'+esc(states[row.state])+'</strong><a data-job href="#paper='+esc(encodeURIComponent(row.id))+'">'+esc(row.title)+'</a></p>').join(''):'')+'</div>');
+  (access.requests.length?'<h3>共享申请记录</h3>'+access.requests.map(row=>{
+   const entry=edited.get(row.id),g=approved(entry);
+   const preview=row.state==='approved'&&!row.displayed&&g&&entry.title===row.title?quickGuide(g,row.id):'';
+   return '<p class="job"><strong data-job-state="'+esc(row.id)+'">'+esc(jobLabel(row))+'</strong><a data-job href="#paper='+esc(encodeURIComponent(row.id))+'">'+esc(row.title)+'</a></p>'+preview;
+  }).join(''):'')+'</div>');
  const form=$('guideForm');
  form.querySelectorAll('[data-job]').forEach(el=>el.onclick=e=>{e.preventDefault();$('dialog').close();history.pushState(null,'',el.href);route(true)});
  $('logout').onclick=()=>{exitReader();$('dialog').close();flash('已退出授权')};
  async function act(order){
   for(const b of form.querySelectorAll('button'))b.disabled=true;
   try{
-   if(order)await readerAPI('request',ident(a));else await readerAPI('status');
+   if(order)await readerAPI('request',ident(a));
+   else{ackLater.clear();await readerAPI('status')}
    if(form.isConnected&&$('dialog').open)guideDialog(a);
    if(order)flash(dispatchWait.has(ident(a))?'申请已保存，等待云端接收':'云端已收到申请，完成后将自动显示');
   }catch(err){
    if(!form.isConnected||!$('dialog').open)return;
    if(!signingKey)return unlockReader(a);
-   if(['queued','running','limit','missing','rejected'].includes(err.message))return guideDialog(a);
+   if(['queued','running','limit','budget','missing','rejected'].includes(err.message))return guideDialog(a);
    if(err.message==='approved')await loadPublications();
    if(!form.isConnected)return;
    $('orderError').textContent=err.message==='approved'?'已有导读，关闭窗口即可查看。':readerError(err);

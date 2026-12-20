@@ -800,9 +800,12 @@ function academicText(a){
  const g=approved(a);
  return [kind(a),a.topic,...facetsList.flatMap(([k])=>facets(a,k)),g?.quick.text,...Object.values(g?.sections||{}).map(p=>p.text)].filter(Boolean);
 }
+function quickGuide(g,id,refs=''){
+ return '<p class="guide"><strong>AI 快速导读</strong><span data-guide-id="'+esc(id)+'" data-evidence="'+esc(g.audit.evidenceHash||'')+'">'+highlight(g.quick.text)+'</span>'+refs+'</p>';
+}
 function guide(a){
  const g=approved(a);
- return g?'<p class="guide"><strong>AI 快速导读</strong>'+highlight(g.quick.text)+'</p>':'';
+ return g?quickGuide(g,ident(a)):'';
 }
 function citeRefs(st,refs){
  const uniqueRefs=unique(refs);
@@ -821,7 +824,7 @@ function studyContent(a,includeQuick){
  const supp={embedded:'已读取内嵌补充材料',linked:'有补充材料链接，未读取',unavailable:'未取得补充材料'};
  const provider=verifiedLink(src.url||a.url,src.provider||a.source||'来源');
  const basis=g?'AI 导读 · '+(g.basis==='body'?(src.excerpted?'摘要与正文选段':'依据摘要与正文'):'仅依据摘要'):'暂无经审核的导读';
- let html=includeQuick&&g?'<p class="guide"><strong>AI 快速导读</strong>'+highlight(g.quick.text)+citeRefs(st,g.quick.refs)+'</p>':'';
+ let html=includeQuick&&g?quickGuide(g,ident(a),citeRefs(st,g.quick.refs)):'';
  html+='<details class="sourceInfo"><summary>'+basis+'　查看依据</summary><p class="small">编目来源　'+provider+' · '+(range[src.scope]||'仅题录')+' · '+(supp[src.supplement]||supp.unavailable)+'</p>'+
  '<p class="small">审核状态　'+(g?(g.audit.method==='editor'?'AI 逐项校订':'AI 生成 · 同一模型分次复核'):(st.status==='rejected'?'审核未通过，仅展示基础信息':'尚未完成审核'))+'</p>';
  if(src.fullUrl)html+='<p class="small">'+verifiedLink(src.fullUrl,'正文来源')+' · '+verifiedLink(src.license,'许可信息')+' · 中文整理，未转载原图</p>';
