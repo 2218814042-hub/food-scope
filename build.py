@@ -85,7 +85,7 @@ def build():
         values = {
             "/*GUIDE_CLIENT*/": client,
             "@@QUEUE@@": '<button id="queueLabel" type="button">导读申请</button>' if active else '',
-            "@@GUIDE_NOTE@@": ("申请导读需个人授权码，每日共享 5 篇。失败自动退回，在国内版授权页面显示后才扣除。每日最多尝试 7 篇，同篇当天不重复生成。"
+            "@@GUIDE_NOTE@@": ("凭共享导读授权码申请，所有持码人每日合计 5 篇。失败自动退回，在国内版授权页面显示后才扣除。每日最多尝试 7 篇，同篇当天不重复生成。"
                                if active else "当前版本仅供阅读已发布导读，无法提交新申请。"),
             "/*DATA*/": encode({"issues": issues}),
             "/*INDEX*/": encode(index),

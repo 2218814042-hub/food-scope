@@ -1,7 +1,7 @@
 const guideURL='@@GUIDE_URL@@';
 let access=null,signingKey=null,sessionNumber=0;
 const states={queued:'排队中',running:'生成与审核中',missing:'摘要不足，已退回',rejected:'未通过，已退回',approved:'已显示'};
-const guideNote='两人每天共享 5 篇，按北京时间零点重置。处理期间暂留名额，失败自动退回。国内版在任一已授权页面显示导读后才计入申请日。每天最多尝试 7 篇，同篇当天不重复生成。同步失败只重取结果。';
+const guideNote='所有持码人每天合计可用 5 篇，按北京时间零点重置。处理期间暂留名额，失败自动退回。国内版在任一已授权页面显示导读后才计入申请日。每天最多尝试 7 篇，同篇当天不重复生成。同步失败只重取结果。';
 const quotaLabel=()=> '今日剩余 '+(access.remaining??access.left)+' / 5 篇';
 const quotaDetail=()=> '暂留 '+(access.reserved??0)+' 篇 · 还可申请 '+access.left+' 篇'+(access.attempts==null?'':' · 已尝试 '+access.attempts+' / 7 篇');
 const quotaNote=()=>access.remaining===0?'今日阅读名额已用完。':access.attempts>=7?'今日已达到生成上限，明天可再申请。':!access.left?'名额或生成次数已暂留，请等待当前任务完成。':'';
@@ -187,7 +187,7 @@ function readerError(err){
  return ({locked:'授权码无效，请核对后重试。',clock:'请检查设备日期和时间后重试。',unknown:'原站已无法找到这篇文献。',busy:'队列繁忙，请稍后刷新。'})[err.message]||'暂时无法确认，请稍后刷新状态。';
 }
 function unlockReader(article){
- modal('导读授权','<form id="unlock" class="editor"><label>个人授权码<input name="code" type="password" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p class="small">请使用原有的 32 位授权码。授权仅在当前页面有效，刷新或关闭后需重新验证。验证不会占用名额。</p><p id="readerError" class="error" role="alert"></p><div class="formActions"><button type="submit" class="primary">验证授权码</button></div></form>');
+ modal('导读授权','<form id="unlock" class="editor"><label>共享导读授权码<input name="code" type="password" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p class="small">同一个 32 位导读码可供多人使用，无需注册。持码人可查看共享申请记录，每天合计 5 篇。验证不占名额，刷新或关闭后需重新验证。</p><p id="readerError" class="error" role="alert"></p><div class="formActions"><button type="submit" class="primary">验证授权码</button></div></form>');
  const form=$('unlock');
  form.elements.code.focus();
  form.onsubmit=async e=>{
