@@ -71,6 +71,7 @@ def build():
     index = {"days": [{"day": d["day"], "ids": d["ids"]} for d in days]}
     page = (ROOT / "reader.html").read_text(encoding="utf8")
     (OUT / "archive").mkdir(parents=True, exist_ok=True)
+    (OUT / "latest.json").write_text(encode({"day": latest}), encoding="utf8")
     for day, data in books.items():
         (OUT / "archive" / (day + ".json")).write_text(encode(data), encoding="utf8")
     endpoint = os.getenv("GUIDE_URL", "").strip()

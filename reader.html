@@ -286,8 +286,10 @@ article h3.englishOnly,.paperTitle.englishOnly{font:600 18px/1.45 var(--english)
 </div></header>
 <main class="wrap">
 <div class="editionNote"><span>@@MODE@@ · 数据截至 @@DATE@@</span>@@QUEUE@@@@LINK@@</div>
+<div class="small" role="status" id="newIssue" hidden><span></span> <a class="link" href="?latest=1">查看最新精选</a></div>
 <div id="network" role="status"></div>
 <div id="library">
+<div class="small" id="issueHint" hidden><span></span> <button class="link" id="showCurrent">查看最新精选</button></div>
 <section class="mast" aria-labelledby="sectionTitle">
  <div class="headline"><h1 id="sectionTitle"></h1><span id="total"></span></div>
  <div class="issues" id="issues">
@@ -609,7 +611,7 @@ function options(id,pairs,value){
  el.value=value;
 }
 function choosePeriod(value){
- pageNumber=1;s().when=value;
+ pageNumber=1;s().when=view<2&&value===available(view)[0]?'':value;
  expanded.clear();remember();draw();window.scrollTo(0,0);
 }
 function calendar(interval){
@@ -693,6 +695,15 @@ function draw(loaded=false){
    (incomplete?'部分数据库检索未完成。':'')+(slot()===5?'按本机偏好从当期全部文献选出，最多 16 篇。':view===2?'含一区全部题录和专题追踪，按论文去重。':'按收录日期展示，未翻译的文献保留英文原题。');
  }
  nav();calendar(interval);directions();academicFilters();
+ const newest=issues[0], hint=$('issueHint');
+ const noFocus=view===1&&!newest.focus.length;
+ const older=view<2&&interval.selected&&interval.selected<newest.day;
+ hint.hidden=!(noFocus||older);
+ if(!hint.hidden){
+  const message=noFocus?(newest.miss?.length?'专题检索尚未完成':'专题暂无新增文献'):'精选已更新';
+  hint.firstElementChild.textContent=dateLabel(newest.day)+message+'。'+
+    (older?'当前显示 '+dateLabel(interval.selected)+' 收录的文献。':'');
+ }
  $('sectionTitle').textContent=names[view];
  $('total').textContent=(view===3?'本机收藏':view===2&&interval.selected?.length!==10?'共收录':'本期')+' '+source.length+' 篇';
  for(const [k,fn,label] of [['journal',journal,'全部期刊'],['kind',kind,'文章类型']]){
@@ -1076,6 +1087,50 @@ function settings(){
 $('settings').onclick=settings;
 $('mine').onclick=()=>edition('mine');
 if(!configured()&&allMode==='mine')allMode=false;
+// A direct link to the latest issue must work even after viewing an older date.
+function latestFeatured(){
+ view=0;allMode=false;state[0].when='';pageNumber=1;
+}
+$('showCurrent').onclick=()=>{latestFeatured();go(0)};
+if(!books&&new URLSearchParams(location.search).get('latest')==='1'&&!paperId()){
+ latestFeatured();
+ history.replaceState(null,'',location.pathname);
+}
 /*GUIDE_CLIENT*/
 route();
+// Only check this mirror. Neither the offline edition nor a background tab polls.
+if(!books&&/^https?:$/.test(location.protocol)){
+ const here=issues[0].day, notice=$('newIssue');
+ let lastCheck=0,checking=false;
+ const checkEdition=async()=>{
+  const now=Date.now();
+  if(document.hidden||checking||now-lastCheck<60000||
+     new Date(now+8*3600000).toISOString().slice(0,10)<=here)return;
+  lastCheck=now;checking=true;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+   const response=await fetch('./latest.json?v='+Math.floor(now/60000),{cache:'no-store',credentials:'omit',signal:controller.signal});
+   if(!response.ok)return;
+   const {day}=await response.json();
+   if(typeof day!=='string'||!/^\d{4}-\d\d-\d\d$/.test(day)||day<=here)return;
+   const url=new URL(location.href);
+   const retried=url.searchParams.get('edition')===day;
+   url.search='?edition='+day;url.hash='';
+   // Keep the reader's place in detail, history, filters and open dialogs.
+   if(!retried&&!document.hidden&&!view&&!s().when&&!detail&&!expanded.size&&!busy&&
+      !scrollY&&!$('dialog').open&&$('filters').hidden&&document.activeElement===document.body){
+    location.replace(url.href);return;
+   }
+   notice.firstElementChild.textContent=dateLabel(day)+'精选已更新。';
+   notice.querySelector('a').href='?latest=1&edition='+day+'&v='+now;
+   notice.hidden=false;
+  }catch{/* The current edition remains usable while offline. */}
+  finally{clearTimeout(timer);checking=false}
+ };
+ document.addEventListener('visibilitychange',checkEdition);
+ addEventListener('pageshow',checkEdition);
+ addEventListener('online',checkEdition);
+ setInterval(checkEdition,10*60000);
+ checkEdition();
+}
 </script></body></html>
